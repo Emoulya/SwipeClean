@@ -343,7 +343,7 @@ fun CleanSwipeApp() {
                             currentScreen = Screen.MAIN
                         },
                         onExecuteTrash = { uris, onSuccess ->
-                            val request = repository.createTrashRequest(uris, isTrash = true)
+                            val request = reviewViewModel.createTrashRequest(uris, isTrash = true)
                             if (request != null) {
                                 onActionSuccessCallback = {
                                     reviewViewModel.clearPendingTrashAfterExecution()

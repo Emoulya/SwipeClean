@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.example.cleanswipe.data.model.MediaItem
 import com.example.cleanswipe.ui.components.SwipeCardDeck
 import com.example.cleanswipe.ui.components.SwipeDirection
+import com.example.cleanswipe.ui.theme.KeepGreen
 import com.example.cleanswipe.util.Formatters
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -259,8 +260,8 @@ fun SwipeReviewScreen(
                         modifier = Modifier.size(56.dp),
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = Color(0xFF10B981).copy(alpha = 0.2f),
-                            contentColor = Color(0xFF10B981)
+                            containerColor = KeepGreen.copy(alpha = 0.2f),
+                            contentColor = KeepGreen
                         )
                     ) {
                         Icon(

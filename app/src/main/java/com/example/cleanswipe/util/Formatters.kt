@@ -2,21 +2,25 @@ package com.example.cleanswipe.util
 
 import com.example.cleanswipe.data.model.MediaItem
 import java.text.DecimalFormat
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.text.DecimalFormatSymbols
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.log10
+import kotlin.math.pow
 
 object Formatters {
 
     fun formatFileSize(bytes: Long): String {
         if (bytes <= 0) return "0 B"
         val units = arrayOf("B", "KB", "MB", "GB", "TB")
-        val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt()
+        val digitGroups = (log10(bytes.toDouble()) / log10(1024.0)).toInt()
         val index = digitGroups.coerceIn(0, units.size - 1)
-        val value = bytes / Math.pow(1024.0, index.toDouble())
-        val symbols = java.text.DecimalFormatSymbols(Locale.US)
+        val value = bytes / 1024.0.pow(index.toDouble())
+        val symbols = DecimalFormatSymbols(Locale.US)
         val df = DecimalFormat("#,##0.#", symbols)
         return "${df.format(value)} ${units[index]}"
     }
@@ -28,25 +32,23 @@ object Formatters {
         return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
     }
 
-    private val fullDateFormat = SimpleDateFormat("dd MMMM yyyy", Locale.forLanguageTag("id-ID"))
-    private val monthYearFormat = SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag("id-ID"))
+    private val fullDateFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.forLanguageTag("id-ID"))
+
+    private val monthYearFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMMM yyyy", Locale.forLanguageTag("id-ID"))
 
     fun formatDateHeader(dateModifiedSeconds: Long): String {
-        val itemTimeMillis = dateModifiedSeconds * 1000L
-        val itemCal = Calendar.getInstance().apply { timeInMillis = itemTimeMillis }
-        val nowCal = Calendar.getInstance()
+        val zoneId = ZoneId.systemDefault()
+        val itemDate = Instant.ofEpochSecond(dateModifiedSeconds).atZone(zoneId).toLocalDate()
+        val today = LocalDate.now(zoneId)
+        val yesterday = today.minusDays(1)
 
-        val isSameYear = itemCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)
-        val isSameDay = isSameYear && itemCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR)
-
-        val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val isYesterday = yesterdayCal.get(Calendar.YEAR) == itemCal.get(Calendar.YEAR) &&
-                yesterdayCal.get(Calendar.DAY_OF_YEAR) == itemCal.get(Calendar.DAY_OF_YEAR)
-
-        return when {
-            isSameDay -> "Hari ini | ${fullDateFormat.format(Date(itemTimeMillis))}"
-            isYesterday -> "Kemarin | ${fullDateFormat.format(Date(itemTimeMillis))}"
-            else -> fullDateFormat.format(Date(itemTimeMillis))
+        val formattedDate = itemDate.format(fullDateFormatter)
+        return when (itemDate) {
+            today -> "Hari ini | $formattedDate"
+            yesterday -> "Kemarin | $formattedDate"
+            else -> formattedDate
         }
     }
 
@@ -61,35 +63,23 @@ object Formatters {
         val groups = LinkedHashMap<String, MutableList<MediaItem>>()
         if (items.isEmpty()) return groups
 
-        val now = Calendar.getInstance()
-        val todayYear = now.get(Calendar.YEAR)
-        val todayDay = now.get(Calendar.DAY_OF_YEAR)
-
-        val yesterday = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val yesterdayYear = yesterday.get(Calendar.YEAR)
-        val yesterdayDay = yesterday.get(Calendar.DAY_OF_YEAR)
-
-        val itemCal = Calendar.getInstance()
-        val dayCache = HashMap<Long, String>()
+        val zoneId = ZoneId.systemDefault()
+        val today = LocalDate.now(zoneId)
+        val yesterday = today.minusDays(1)
+        val dayCache = HashMap<LocalDate, String>()
 
         for (item in items) {
-            val timeMillis = item.dateModified * 1000L
-            itemCal.timeInMillis = timeMillis
-            val itemYear = itemCal.get(Calendar.YEAR)
-            val itemDay = itemCal.get(Calendar.DAY_OF_YEAR)
+            val itemDate = Instant.ofEpochSecond(item.dateModified).atZone(zoneId).toLocalDate()
 
-            val header = when {
-                itemYear == todayYear && itemDay == todayDay -> {
-                    "Hari ini | ${fullDateFormat.format(Date(timeMillis))}"
+            val header = when (itemDate) {
+                today -> {
+                    dayCache.getOrPut(today) { "Hari ini | ${today.format(fullDateFormatter)}" }
                 }
-                itemYear == yesterdayYear && itemDay == yesterdayDay -> {
-                    "Kemarin | ${fullDateFormat.format(Date(timeMillis))}"
+                yesterday -> {
+                    dayCache.getOrPut(yesterday) { "Kemarin | ${yesterday.format(fullDateFormatter)}" }
                 }
                 else -> {
-                    val dayKey = itemYear * 1000L + itemDay
-                    dayCache.getOrPut(dayKey) {
-                        fullDateFormat.format(Date(timeMillis))
-                    }
+                    dayCache.getOrPut(itemDate) { itemDate.format(fullDateFormatter) }
                 }
             }
             val list = groups.getOrPut(header) { mutableListOf() }
@@ -106,18 +96,15 @@ object Formatters {
         val groups = LinkedHashMap<String, MutableList<MediaItem>>()
         if (items.isEmpty()) return groups
 
-        val itemCal = Calendar.getInstance()
+        val zoneId = ZoneId.systemDefault()
         val monthCache = HashMap<Long, String>()
 
         for (item in items) {
-            val timeMillis = item.dateModified * 1000L
-            itemCal.timeInMillis = timeMillis
-            val itemYear = itemCal.get(Calendar.YEAR)
-            val itemMonth = itemCal.get(Calendar.MONTH)
+            val itemDate = Instant.ofEpochSecond(item.dateModified).atZone(zoneId).toLocalDate()
+            val monthKey = itemDate.year * 100L + itemDate.monthValue
 
-            val monthKey = itemYear * 100L + itemMonth
             val header = monthCache.getOrPut(monthKey) {
-                monthYearFormat.format(Date(timeMillis))
+                itemDate.format(monthYearFormatter)
             }
             val list = groups.getOrPut(header) { mutableListOf() }
             list.add(item)

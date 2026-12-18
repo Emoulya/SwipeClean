@@ -14,7 +14,11 @@ data class MediaItem(
     val isVideo: Boolean = false,
     val bucketName: String? = null,
     val isTrashed: Boolean = false
-)
+) {
+    companion object {
+        const val LARGE_FILE_THRESHOLD_BYTES = 20 * 1024 * 1024L // 20 MB
+    }
+}
 
 enum class MediaFilter(val label: String) {
     ALL("Semua"),

@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +56,7 @@ fun VideoPlayerView(
     var isPlaying by remember { mutableStateOf(false) }
 
     // Batasi buffer duration agar hemat memori heap (hanya buffer 1-2.5 detik, bukan default 50 detik)
-    val exoPlayer = remember(videoUri) {
+    val exoPlayer = remember {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 1_000,
@@ -69,12 +70,19 @@ fun VideoPlayerView(
         ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
             .build().apply {
-                val mediaItem = ExoMediaItem.fromUri(videoUri)
-                setMediaItem(mediaItem)
                 repeatMode = Player.REPEAT_MODE_ALL
                 volume = if (settings.isAutoMuteEnabled) 0f else 1f
-                prepare()
             }
+    }
+
+    // Perbarui sumber video secara efisien tanpa re-create ExoPlayer
+    LaunchedEffect(videoUri) {
+        val mediaItem = ExoMediaItem.fromUri(videoUri)
+        exoPlayer.setMediaItem(mediaItem)
+        exoPlayer.prepare()
+        if (isTopCard && settings.isAutoPlayEnabled) {
+            exoPlayer.play()
+        }
     }
 
     // Dengarkan status pemutaran video

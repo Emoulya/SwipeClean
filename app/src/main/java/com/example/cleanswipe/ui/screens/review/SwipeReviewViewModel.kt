@@ -1,5 +1,7 @@
 package com.example.cleanswipe.ui.screens.review
 
+import android.content.IntentSender
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.example.cleanswipe.data.model.MediaItem
@@ -41,7 +43,7 @@ data class SwipeReviewUiState(
 }
 
 class SwipeReviewViewModel(
-    val repository: MediaRepository
+    private val repository: MediaRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SwipeReviewUiState())
@@ -125,6 +127,10 @@ class SwipeReviewViewModel(
         _uiState.update {
             it.copy(pendingTrashList = emptyList())
         }
+    }
+
+    fun createTrashRequest(uris: List<Uri>, isTrash: Boolean = true): androidx.activity.result.IntentSenderRequest? {
+        return repository.createTrashRequest(uris, isTrash)
     }
 
     companion object {

@@ -19,11 +19,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
-import kotlin.math.hypot
 import androidx.compose.material.icons.Icons
+import com.example.cleanswipe.ui.components.CleanMemoryBanner
+import com.example.cleanswipe.ui.components.pinchToZoomGrid
 import androidx.compose.material.icons.rounded.AutoAwesomeMotion
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GridView
@@ -135,59 +133,10 @@ fun GalleryScreen(
                 .padding(innerPadding)
         ) {
             // Action Banner: Start Swipe Cleaning
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Mulai Bersihkan Memori",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Geser kartu: Kanan simpan, Kiri sampah",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Button(
-                        onClick = { onStartSwipeReview(0) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesomeMotion,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Sortir",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
+            CleanMemoryBanner(
+                title = "Mulai Bersihkan Memori",
+                onActionClick = { onStartSwipeReview(0) }
+            )
 
             // Filter Bar
             FilterBar(
@@ -222,71 +171,11 @@ fun GalleryScreen(
                         verticalArrangement = Arrangement.spacedBy(if (isCompact) 3.dp else 5.dp),
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(Unit) {
-                                val thresholdPx = 20.dp.toPx()
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                    var initialSpan: Float? = null
-                                    var hasSwitched = false
-
-                                    do {
-                                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                        val changes = event.changes
-                                        var pressedCount = 0
-                                        var firstPressedIdx = -1
-                                        var secondPressedIdx = -1
-
-                                        for (i in 0 until changes.size) {
-                                            if (changes[i].pressed) {
-                                                pressedCount++
-                                                if (firstPressedIdx == -1) {
-                                                    firstPressedIdx = i
-                                                } else if (secondPressedIdx == -1) {
-                                                    secondPressedIdx = i
-                                                }
-                                            }
-                                        }
-
-                                        if (pressedCount >= 2 && firstPressedIdx != -1 && secondPressedIdx != -1) {
-                                            // Konsumsi event segera agar LazyVerticalGrid TIDAK melakukan scroll saat ada 2 jari!
-                                            for (i in 0 until changes.size) {
-                                                changes[i].consume()
-                                            }
-
-                                            if (!hasSwitched) {
-                                                val p1 = changes[firstPressedIdx].position
-                                                val p2 = changes[secondPressedIdx].position
-                                                val currentSpan = hypot(p1.x - p2.x, p1.y - p2.y)
-
-                                                if (initialSpan == null) {
-                                                    initialSpan = currentSpan
-                                                } else {
-                                                    val deltaSpan = currentSpan - initialSpan
-                                                    val currentMode = viewModel.uiState.value.gridMode
-
-                                                    // Spread (jari merenggang menjauh / zoom in > thresholdPx): Beralih ke 4 Kolom (Harian)
-                                                    if (deltaSpan > thresholdPx && currentMode == GalleryGridMode.MONTHLY) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        viewModel.setGridMode(GalleryGridMode.DAILY)
-                                                        hasSwitched = true
-                                                    }
-                                                    // Pinch (jari mencubit merapat / zoom out < -thresholdPx): Beralih ke 6 Kolom (Bulanan)
-                                                    else if (deltaSpan < -thresholdPx && currentMode == GalleryGridMode.DAILY) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        viewModel.setGridMode(GalleryGridMode.MONTHLY)
-                                                        hasSwitched = true
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            initialSpan = null
-                                            if (pressedCount == 0) {
-                                                hasSwitched = false
-                                            }
-                                        }
-                                    } while (event.changes.any { it.pressed })
-                                }
-                            }
+                            .pinchToZoomGrid(
+                                currentMode = state.gridMode,
+                                onModeChanged = { viewModel.setGridMode(it) },
+                                onHapticFeedback = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                            )
                     ) {
                         state.currentGroupedMedia.forEach { (dateHeader, itemsInGroup) ->
                             item(

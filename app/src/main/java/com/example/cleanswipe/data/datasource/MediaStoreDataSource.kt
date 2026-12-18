@@ -41,7 +41,7 @@ class MediaStoreDataSource(private val context: Context) {
                             item.displayName.contains("Screenshot", ignoreCase = true)
                 }
                 MediaFilter.VIDEOS -> sortedList.filter { it.isVideo }
-                MediaFilter.LARGE_FILES -> sortedList.filter { it.size >= 20 * 1024 * 1024L } // >= 20 MB
+                MediaFilter.LARGE_FILES -> sortedList.filter { it.size >= MediaItem.LARGE_FILE_THRESHOLD_BYTES }
             }
         }
 

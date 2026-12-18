@@ -7,6 +7,7 @@ import com.example.cleanswipe.data.model.MediaFilter
 import com.example.cleanswipe.data.model.MediaItem
 import com.example.cleanswipe.data.repository.MediaRepository
 import com.example.cleanswipe.util.Formatters
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,7 +29,8 @@ data class GalleryUiState(
     val totalCount: Int = 0,
     val totalSizeBytes: Long = 0L,
     val trashedCount: Int = 0,
-    val trashedSizeBytes: Long = 0L
+    val trashedSizeBytes: Long = 0L,
+    val errorMessage: String? = null
 ) {
     val currentGroupedMedia: Map<String, List<MediaItem>>
         get() = if (gridMode == GalleryGridMode.DAILY) dailyGroupedMedia else monthlyGroupedMedia
@@ -51,11 +53,15 @@ class GalleryViewModel(
     fun loadMedia(showLoading: Boolean = false) {
         viewModelScope.launch {
             if (showLoading || _uiState.value.allMedia.isEmpty()) {
-                _uiState.update { it.copy(isLoading = true) }
+                _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             }
             try {
-                val media = repository.getActiveMedia(_uiState.value.selectedFilter)
-                val trashed = repository.getTrashedMedia()
+                // Jalankan query media aktif dan sampah secara asinkron paralel untuk memangkas waktu tunggu
+                val mediaDeferred = async { repository.getActiveMedia(_uiState.value.selectedFilter) }
+                val trashedDeferred = async { repository.getTrashedMedia() }
+
+                val media = mediaDeferred.await()
+                val trashed = trashedDeferred.await()
 
                 val dailyGrouped = Formatters.groupMediaDaily(media)
                 val monthlyGrouped = Formatters.groupMediaMonthly(media)
@@ -71,12 +77,18 @@ class GalleryViewModel(
                         totalCount = media.size,
                         totalSizeBytes = totalSize,
                         trashedCount = trashed.size,
-                        trashedSizeBytes = trashedSize
+                        trashedSizeBytes = trashedSize,
+                        errorMessage = null
                     )
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
-                _uiState.update { it.copy(isLoading = false) }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.localizedMessage ?: "Gagal memuat media"
+                    )
+                }
             }
         }
     }

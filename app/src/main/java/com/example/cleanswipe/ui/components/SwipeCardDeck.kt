@@ -54,6 +54,9 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import com.example.cleanswipe.data.model.MediaItem
+import com.example.cleanswipe.ui.theme.CardDeckBackground
+import com.example.cleanswipe.ui.theme.KeepGreen
+import com.example.cleanswipe.ui.theme.TrashRed
 import com.example.cleanswipe.util.MediaStoreThumbnailFetcher
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -257,7 +260,7 @@ fun SwipeCardDeck(
                         SwipeStampOverlay(
                             text = "SIMPAN",
                             icon = Icons.Rounded.CheckCircle,
-                            color = Color(0xFF10B981),
+                            color = KeepGreen,
                             isConfirmed = isKeepTriggered,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
@@ -275,7 +278,7 @@ fun SwipeCardDeck(
                         SwipeStampOverlay(
                             text = "HAPUS",
                             icon = Icons.Rounded.Delete,
-                            color = Color(0xFFEF4444),
+                            color = TrashRed,
                             isConfirmed = isTrashTriggered,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -302,7 +305,7 @@ private fun MediaCardContent(
         modifier = modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF18181B))
+            .background(CardDeckBackground)
     ) {
         if (media.isVideo && isTopCard) {
             VideoPlayerView(

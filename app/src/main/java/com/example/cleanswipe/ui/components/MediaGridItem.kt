@@ -101,7 +101,7 @@ fun MediaGridItem(
             }
 
             // Large File badge (>20MB)
-            if (item.size >= 20 * 1024 * 1024L && !isCompact) {
+            if (item.size >= MediaItem.LARGE_FILE_THRESHOLD_BYTES && !isCompact) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
