@@ -18,11 +18,11 @@ class MediaRepositoryImpl(
         return mediaStoreDataSource.queryTrashedMedia()
     }
 
-    override fun createTrashRequest(uris: List<Uri>, isTrash: Boolean): IntentSenderRequest? {
+    override fun createTrashRequest(uris: List<Uri>, isTrash: Boolean): Result<IntentSenderRequest> {
         return mediaStoreDataSource.createTrashRequest(uris, isTrash)
     }
 
-    override fun createDeleteRequest(uris: List<Uri>): IntentSenderRequest? {
+    override fun createDeleteRequest(uris: List<Uri>): Result<IntentSenderRequest> {
         return mediaStoreDataSource.createDeleteRequest(uris)
     }
 }

@@ -1,13 +1,14 @@
 package com.example.cleanswipe.ui.screens.review
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,8 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,12 +25,16 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -43,7 +46,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,36 +56,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.cleanswipe.data.model.MediaItem
 import com.example.cleanswipe.ui.components.SwipeCardDeck
 import com.example.cleanswipe.ui.components.SwipeDirection
 import com.example.cleanswipe.util.Formatters
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
-import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.rounded.FlashOn
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwipeReviewScreen(
     viewModel: SwipeReviewViewModel,
     onNavigateBack: () -> Unit,
-    onExecuteTrash: (uris: List<Uri>, onSuccess: (() -> Unit)?) -> Unit,
+    onExecuteTrash: (uris: List<Uri>, isInstantSwipe: Boolean, onSuccess: (() -> Unit)?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     var programmaticSwipeTrigger by remember { mutableStateOf<SwipeDirection?>(null) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showExitDialog by remember { mutableStateOf(false) }
 
-    // Tangani tombol back perangkat / gesture back Android
+    val controlsEnabled = !state.isBatchExecuting && programmaticSwipeTrigger == null
+
     BackHandler(enabled = true) {
+        if (state.isBatchExecuting) return@BackHandler
         if (state.pendingTrashList.isNotEmpty()) {
             showExitDialog = true
         } else {
@@ -95,7 +93,11 @@ fun SwipeReviewScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    val currentNumber = if (state.totalItems > 0) (state.currentIndex + 1).coerceAtMost(state.totalItems) else 0
+                    val currentNumber = if (state.totalItems > 0) {
+                        (state.currentIndex + 1).coerceAtMost(state.totalItems)
+                    } else {
+                        0
+                    }
                     Column {
                         Text(
                             text = "Sortir Cepat",
@@ -110,13 +112,16 @@ fun SwipeReviewScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = {
-                        if (state.pendingTrashList.isNotEmpty()) {
-                            showExitDialog = true
-                        } else {
-                            onNavigateBack()
+                    IconButton(
+                        enabled = !state.isBatchExecuting,
+                        onClick = {
+                            if (state.pendingTrashList.isNotEmpty()) {
+                                showExitDialog = true
+                            } else {
+                                onNavigateBack()
+                            }
                         }
-                    }) {
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Kembali"
@@ -124,9 +129,9 @@ fun SwipeReviewScreen(
                     }
                 },
                 actions = {
-                    // Toggle Mode Langsung vs Kolektif
                     FilterChip(
                         selected = state.isInstantTrashMode,
+                        enabled = !state.isBatchExecuting,
                         onClick = { viewModel.toggleInstantTrashMode() },
                         label = {
                             Text(
@@ -170,12 +175,12 @@ fun SwipeReviewScreen(
                     .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Tombol Eksekusi Batch Sampah (muncul jika ada antrean sampah)
                 if (state.pendingTrashList.isNotEmpty()) {
                     Button(
+                        enabled = !state.isBatchExecuting,
                         onClick = {
                             val uris = state.pendingTrashList.map { it.uri }
-                            onExecuteTrash(uris, null)
+                            onExecuteTrash(uris, false, null)
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -198,7 +203,7 @@ fun SwipeReviewScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Pindahkan ke Sampah (${state.pendingTrashList.size} foto • ${Formatters.formatFileSize(state.pendingTrashSizeBytes)})",
+                                text = "Pindahkan ke Sampah (${state.pendingTrashList.size} media • ${Formatters.formatFileSize(state.pendingTrashSizeBytes)})",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
@@ -210,16 +215,14 @@ fun SwipeReviewScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                // Tombol Kontrol Ergonomis Bawah (Satu Tangan)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Tombol Hapus (Kiri)
                     FilledIconButton(
                         onClick = { programmaticSwipeTrigger = SwipeDirection.LEFT },
-                        enabled = state.currentMedia != null,
+                        enabled = state.currentMedia != null && controlsEnabled,
                         modifier = Modifier.size(56.dp),
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(
@@ -234,10 +237,9 @@ fun SwipeReviewScreen(
                         )
                     }
 
-                    // Tombol Undo
                     FilledIconButton(
                         onClick = { viewModel.undo() },
-                        enabled = state.actionHistory.isNotEmpty(),
+                        enabled = state.actionHistory.isNotEmpty() && controlsEnabled,
                         modifier = Modifier.size(46.dp),
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(
@@ -252,10 +254,9 @@ fun SwipeReviewScreen(
                         )
                     }
 
-                    // Tombol Simpan (Kanan)
                     FilledIconButton(
                         onClick = { programmaticSwipeTrigger = SwipeDirection.RIGHT },
-                        enabled = state.currentMedia != null,
+                        enabled = state.currentMedia != null && controlsEnabled,
                         modifier = Modifier.size(56.dp),
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(
@@ -282,11 +283,12 @@ fun SwipeReviewScreen(
             if (state.isDeckFinished) {
                 DeckFinishedView(
                     savedCount = state.keepList.size,
-                    trashCount = state.pendingTrashList.size,
-                    trashSize = state.pendingTrashSizeBytes,
+                    pendingTrashCount = state.pendingTrashList.size,
+                    executedTrashCount = state.executedTrashCount,
+                    totalTrashSize = state.pendingTrashSizeBytes + state.executedTrashSizeBytes,
                     onApplyTrash = {
                         val uris = state.pendingTrashList.map { it.uri }
-                        onExecuteTrash(uris) {
+                        onExecuteTrash(uris, false) {
                             onNavigateBack()
                         }
                     },
@@ -297,11 +299,13 @@ fun SwipeReviewScreen(
                 SwipeCardDeck(
                     currentMedia = state.currentMedia,
                     nextMedia = state.nextMedia,
+                    isInteractionEnabled = !state.isBatchExecuting,
                     onSwiped = { direction ->
                         val itemSwiped = state.currentMedia
+                        val isInstant = state.isInstantTrashMode
                         viewModel.handleSwipe(direction)
-                        if (direction == SwipeDirection.LEFT && state.isInstantTrashMode && itemSwiped != null) {
-                            onExecuteTrash(listOf(itemSwiped.uri), null)
+                        if (direction == SwipeDirection.LEFT && isInstant && itemSwiped != null) {
+                            onExecuteTrash(listOf(itemSwiped.uri), true, null)
                         }
                     },
                     programmaticSwipeTrigger = programmaticSwipeTrigger,
@@ -314,15 +318,14 @@ fun SwipeReviewScreen(
         }
     }
 
-    // Dialog Info Detail Media
-    if (showInfoDialog && state.currentMedia != null) {
+    val activeMedia = state.currentMedia
+    if (showInfoDialog && activeMedia != null) {
         MediaInfoDialog(
-            media = state.currentMedia!!,
+            media = activeMedia,
             onDismiss = { showInfoDialog = false }
         )
     }
 
-    // Dialog Konfirmasi Keluar saat Masih Ada Antrean Sampah
     if (showExitDialog && state.pendingTrashList.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showExitDialog = false },
@@ -350,7 +353,7 @@ fun SwipeReviewScreen(
                     onClick = {
                         showExitDialog = false
                         val uris = state.pendingTrashList.map { it.uri }
-                        onExecuteTrash(uris) {
+                        onExecuteTrash(uris, false) {
                             onNavigateBack()
                         }
                     },
@@ -366,15 +369,13 @@ fun SwipeReviewScreen(
                     TextButton(
                         onClick = {
                             showExitDialog = false
-                            viewModel.clearPendingTrashAfterExecution()
+                            viewModel.discardPendingTrash()
                             onNavigateBack()
                         }
                     ) {
                         Text("Buang Antrean")
                     }
-                    TextButton(
-                        onClick = { showExitDialog = false }
-                    ) {
+                    TextButton(onClick = { showExitDialog = false }) {
                         Text("Batal")
                     }
                 }
@@ -386,12 +387,14 @@ fun SwipeReviewScreen(
 @Composable
 private fun DeckFinishedView(
     savedCount: Int,
-    trashCount: Int,
-    trashSize: Long,
+    pendingTrashCount: Int,
+    executedTrashCount: Int,
+    totalTrashSize: Long,
     onApplyTrash: () -> Unit,
     onBackToGallery: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val totalTrashCount = pendingTrashCount + executedTrashCount
     Surface(
         modifier = modifier.padding(28.dp),
         shape = RoundedCornerShape(24.dp),
@@ -428,7 +431,7 @@ private fun DeckFinishedView(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "$savedCount disimpan • $trashCount ditandai sampah (${Formatters.formatFileSize(trashSize)})",
+                text = "$savedCount disimpan • $totalTrashCount ditandai/dipindahkan ke sampah (${Formatters.formatFileSize(totalTrashSize)})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -436,7 +439,7 @@ private fun DeckFinishedView(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            if (trashCount > 0) {
+            if (pendingTrashCount > 0) {
                 Button(
                     onClick = onApplyTrash,
                     modifier = Modifier
@@ -447,7 +450,7 @@ private fun DeckFinishedView(
                         containerColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text(text = "Pindahkan ke Sampah Sekarang")
+                    Text(text = "Pindahkan ke Sampah Sekarang ($pendingTrashCount)")
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -467,9 +470,16 @@ private fun MediaInfoDialog(
     media: MediaItem,
     onDismiss: () -> Unit
 ) {
-    val dateStr = remember(media.dateModified) {
-        val sdf = SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag("id-ID"))
-        sdf.format(Date(media.dateModified * 1000L))
+    val dateStr = remember(media.sortTimestampMs) {
+        Formatters.formatFullDateTime(media.sortTimestampMs)
+    }
+    val typeLabel = remember(media.isVideo, media.durationMs, media.mimeType) {
+        if (media.isVideo) {
+            val durationText = Formatters.formatDuration(media.durationMs)
+            if (durationText.isNotEmpty()) "Video ($durationText)" else "Video (${media.mimeType})"
+        } else {
+            "Foto (${media.mimeType})"
+        }
     }
 
     AlertDialog(
@@ -484,10 +494,10 @@ private fun MediaInfoDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoRow(label = "Nama", value = media.displayName)
-                InfoRow(label = "Tipe", value = if (media.isVideo) "Video (${Formatters.formatDuration(media.durationMs)})" else "Foto (${media.mimeType})")
+                InfoRow(label = "Tipe", value = typeLabel)
                 InfoRow(label = "Ukuran", value = Formatters.formatFileSize(media.size))
                 InfoRow(label = "Album", value = media.bucketName ?: "Penyimpanan Internal")
-                InfoRow(label = "Diubah", value = dateStr)
+                InfoRow(label = "Tanggal", value = dateStr)
             }
         },
         confirmButton = {
@@ -502,7 +512,8 @@ private fun MediaInfoDialog(
 private fun InfoRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
@@ -510,10 +521,13 @@ private fun InfoRow(label: String, value: String) {
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }

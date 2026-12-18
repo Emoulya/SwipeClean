@@ -1,12 +1,12 @@
 package com.example.cleanswipe.ui
 
-import android.Manifest
 import android.app.Activity
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
+import android.content.ActivityNotFoundException
+import android.content.IntentSender
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.EaseIn
@@ -30,19 +30,22 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.cleanswipe.data.datasource.MediaStoreDataSource
 import com.example.cleanswipe.data.preferences.SettingsManager
@@ -60,6 +63,9 @@ import com.example.cleanswipe.ui.screens.review.SwipeReviewViewModel
 import com.example.cleanswipe.ui.screens.settings.SettingsScreen
 import com.example.cleanswipe.ui.screens.trash.TrashBinScreen
 import com.example.cleanswipe.ui.screens.trash.TrashBinViewModel
+import com.example.cleanswipe.util.MediaAccessState
+import com.example.cleanswipe.util.MediaPermissionHelper
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 enum class Screen {
@@ -72,19 +78,16 @@ enum class Screen {
 @Composable
 fun CleanSwipeApp() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Preferensi Pengaturan
     val settingsManager = remember { SettingsManager.getInstance(context) }
-
-    // Repository & Data Source
     val repository: MediaRepository = remember {
         val dataSource = MediaStoreDataSource(context.applicationContext)
         MediaRepositoryImpl(dataSource)
     }
 
-    // ViewModels
     val galleryViewModel: GalleryViewModel = viewModel(
         factory = GalleryViewModel.provideFactory(repository)
     )
@@ -98,53 +101,221 @@ fun CleanSwipeApp() {
         factory = TrashBinViewModel.provideFactory(repository)
     )
 
-    val trashState by trashViewModel.uiState.collectAsState()
-    val folderState by folderViewModel.uiState.collectAsState()
+    val settings by settingsManager.settings.collectAsStateWithLifecycle()
+    val trashState by trashViewModel.uiState.collectAsStateWithLifecycle()
+    val folderState by folderViewModel.uiState.collectAsStateWithLifecycle()
 
-    // Cek status izin media
+    var accessState by remember { mutableStateOf(MediaPermissionHelper.getAccessState(context)) }
     var currentScreen by remember {
         mutableStateOf(
-            if (hasMediaPermission(context)) Screen.MAIN else Screen.PERMISSION
+            if (accessState == MediaAccessState.DENIED) Screen.PERMISSION else Screen.MAIN
         )
     }
 
-    // Pager State untuk Horizontal Slide antar Tab (Galeri, Folder, Sampah)
     val pagerState = rememberPagerState(
         initialPage = MainTab.GALLERY.ordinal,
         pageCount = { MainTab.entries.size }
     )
 
-    // Muat data di background saat tab selesai bergeser (settled) tanpa mengganggu animasi slide
+    fun refreshAllTabs(showLoading: Boolean = false) {
+        galleryViewModel.refresh(showLoading = showLoading)
+        folderViewModel.loadFolders(showLoading = showLoading)
+        trashViewModel.loadTrashedMedia(showLoading = showLoading)
+    }
+
+    // Muat data awal hanya setelah izin media tersedia (FULL atau PARTIAL)
+    LaunchedEffect(accessState) {
+        if (accessState != MediaAccessState.DENIED) {
+            galleryViewModel.ensureLoaded()
+            folderViewModel.ensureLoaded()
+            trashViewModel.ensureLoaded()
+        }
+    }
+
+    // Refresh data saat pengguna berpindah tab (abaikan emisi awal halaman 0 untuk mencegah query ganda)
+    var isInitialPagerEmission by remember { mutableStateOf(true) }
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .collect { page ->
-                when (MainTab.entries[page]) {
+                if (isInitialPagerEmission) {
+                    isInitialPagerEmission = false
+                    return@collect
+                }
+                if (accessState == MediaAccessState.DENIED) return@collect
+                when (MainTab.entries.getOrNull(page)) {
                     MainTab.GALLERY -> galleryViewModel.refresh()
                     MainTab.FOLDERS -> folderViewModel.loadFolders(showLoading = false)
                     MainTab.TRASH -> trashViewModel.loadTrashedMedia(showLoading = false)
+                    null -> Unit
                 }
             }
     }
 
-    // Action Callback saat Scoped Storage dialog selesai
-    var onActionSuccessCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingAction by remember { mutableStateOf<PendingMediaAction?>(null) }
+    var wasPaused by remember { mutableStateOf(false) }
 
-    // Launcher untuk konfirmasi IntentSender Scoped Storage (createTrashRequest & createDeleteRequest)
+    val currentAccessState by rememberUpdatedState(accessState)
+    val currentScreenState by rememberUpdatedState(currentScreen)
+    val currentPendingAction by rememberUpdatedState(pendingAction)
+
+    // Evaluasi ulang izin dan segarkan media setiap kali aplikasi kembali ke foreground
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> wasPaused = true
+                Lifecycle.Event.ON_RESUME -> {
+                    val latestAccess = MediaPermissionHelper.getAccessState(context)
+                    val previousAccess = currentAccessState
+                    accessState = latestAccess
+
+                    if (latestAccess == MediaAccessState.DENIED) {
+                        currentScreen = Screen.PERMISSION
+                    } else if (previousAccess == MediaAccessState.DENIED) {
+                        currentScreen = Screen.MAIN
+                        refreshAllTabs(showLoading = true)
+                    } else if (wasPaused && currentPendingAction == null && currentScreenState == Screen.MAIN) {
+                        refreshAllTabs(showLoading = false)
+                    }
+                    wasPaused = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val requestMoreMediaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val updatedState = MediaPermissionHelper.getAccessState(context)
+        accessState = updatedState
+        if (updatedState != MediaAccessState.DENIED) {
+            currentScreen = Screen.MAIN
+            refreshAllTabs(showLoading = true)
+        }
+    }
+
+    fun showMessage(message: String) {
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    fun createRequestForAction(type: MediaActionType, uris: List<Uri>): Result<IntentSenderRequest> {
+        return when (type) {
+            MediaActionType.TRASH -> reviewViewModel.createTrashRequest(uris)
+            MediaActionType.RESTORE -> trashViewModel.createRestoreRequest(uris)
+            MediaActionType.PERMANENT_DELETE -> trashViewModel.createEmptyTrashRequest(uris)
+        }
+    }
+
+    fun successMessageFor(type: MediaActionType, count: Int): String {
+        return when (type) {
+            MediaActionType.TRASH -> "$count media berhasil dipindahkan ke Sampah"
+            MediaActionType.RESTORE -> "$count media berhasil dipulihkan ke Galeri"
+            MediaActionType.PERMANENT_DELETE -> "$count media dihapus permanen"
+        }
+    }
+
+    lateinit var launchChunk: (PendingMediaAction) -> Unit
+
     val intentSenderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        val action = pendingAction ?: return@rememberLauncherForActivityResult
+
         if (result.resultCode == Activity.RESULT_OK) {
-            galleryViewModel.refresh()
-            folderViewModel.loadFolders()
-            trashViewModel.loadTrashedMedia()
-            onActionSuccessCallback?.invoke()
-            onActionSuccessCallback = null
+            if (action.type == MediaActionType.TRASH) {
+                reviewViewModel.onTrashExecutionSucceeded(action.activeChunk)
+            }
+            val nextAction = action.advanceWithSuccess()
+            if (nextAction != null) {
+                pendingAction = nextAction
+                launchChunk(nextAction)
+            } else {
+                val totalDone = action.totalSucceeded + action.activeChunk.size
+                pendingAction = null
+                refreshAllTabs()
+                showMessage(successMessageFor(action.type, totalDone))
+                action.onAllFinished?.invoke()
+            }
         } else {
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("Operasi dibatalkan atau tidak disetujui")
+            val doneBeforeCancel = action.totalSucceeded
+            pendingAction = null
+            if (action.type == MediaActionType.TRASH) {
+                reviewViewModel.onTrashExecutionCanceled(
+                    canceledUris = action.activeChunk,
+                    revertInstantSwipe = action.isInstantReviewSwipe
+                )
+            }
+            if (doneBeforeCancel > 0) {
+                refreshAllTabs()
+                showMessage("$doneBeforeCancel media berhasil diproses, sisa operasi dibatalkan")
+            } else {
+                showMessage("Operasi dibatalkan atau tidak disetujui")
             }
         }
+    }
+
+    launchChunk = { action ->
+        if (action.type == MediaActionType.TRASH) {
+            reviewViewModel.setBatchExecuting(true)
+        }
+        val requestResult = createRequestForAction(action.type, action.activeChunk)
+        requestResult.fold(
+            onSuccess = { request ->
+                try {
+                    intentSenderLauncher.launch(request)
+                } catch (e: Exception) {
+                    val isLaunchError = e is IntentSender.SendIntentException ||
+                        e is ActivityNotFoundException ||
+                        e is IllegalStateException
+                    if (!isLaunchError) throw e
+
+                    val doneBeforeError = action.totalSucceeded
+                    pendingAction = null
+                    if (action.type == MediaActionType.TRASH) {
+                        reviewViewModel.onTrashExecutionCanceled(
+                            canceledUris = action.activeChunk,
+                            revertInstantSwipe = action.isInstantReviewSwipe
+                        )
+                    }
+                    if (doneBeforeError > 0) refreshAllTabs()
+                    showMessage("Gagal membuka dialog konfirmasi sistem")
+                }
+            },
+            onFailure = { err ->
+                val doneBeforeError = action.totalSucceeded
+                pendingAction = null
+                if (action.type == MediaActionType.TRASH) {
+                    reviewViewModel.onTrashExecutionCanceled(
+                        canceledUris = action.activeChunk,
+                        revertInstantSwipe = action.isInstantReviewSwipe
+                    )
+                }
+                if (doneBeforeError > 0) refreshAllTabs()
+                showMessage(err.message ?: "Gagal menyiapkan permintaan media")
+            }
+        )
+    }
+
+    fun startMediaAction(
+        type: MediaActionType,
+        uris: List<Uri>,
+        isInstantReviewSwipe: Boolean = false,
+        onAllFinished: (() -> Unit)? = null
+    ) {
+        if (pendingAction != null) return
+        val newAction = PendingMediaAction.create(
+            type = type,
+            uris = uris,
+            isInstantReviewSwipe = isInstantReviewSwipe,
+            onAllFinished = onAllFinished
+        ) ?: return
+        pendingAction = newAction
+        launchChunk(newAction)
     }
 
     Scaffold(
@@ -155,7 +326,6 @@ fun CleanSwipeApp() {
             targetState = currentScreen,
             transitionSpec = {
                 when {
-                    // 1. Ke Settings (Slide in direction left, ease in)
                     initialState == Screen.MAIN && targetState == Screen.SETTINGS -> {
                         (slideInHorizontally(
                             initialOffsetX = { fullWidth -> fullWidth },
@@ -169,7 +339,6 @@ fun CleanSwipeApp() {
                             )
                     }
 
-                    // 2. Back dari Settings (Slide out direction right, ease out)
                     initialState == Screen.SETTINGS && targetState == Screen.MAIN -> {
                         (slideInHorizontally(
                             initialOffsetX = { fullWidth -> -fullWidth / 3 },
@@ -183,7 +352,6 @@ fun CleanSwipeApp() {
                             )
                     }
 
-                    // 3. Media di-klik -> Ke Swipe Review (Move in direction up, ease out)
                     targetState == Screen.SWIPE_REVIEW -> {
                         (slideInVertically(
                             initialOffsetY = { fullHeight -> fullHeight },
@@ -197,7 +365,6 @@ fun CleanSwipeApp() {
                             )
                     }
 
-                    // 4. Back dari Swipe Review (Move out direction down, ease out)
                     initialState == Screen.SWIPE_REVIEW && targetState == Screen.MAIN -> {
                         (scaleIn(
                             initialScale = 0.92f,
@@ -211,7 +378,6 @@ fun CleanSwipeApp() {
                             )
                     }
 
-                    // Transisi default (Permission <-> Main dll)
                     targetState == Screen.MAIN -> {
                         fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(150))
                     }
@@ -230,18 +396,16 @@ fun CleanSwipeApp() {
             when (screen) {
                 Screen.PERMISSION -> {
                     PermissionScreen(
-                        onPermissionGranted = {
+                        onPermissionGranted = { grantedState ->
+                            accessState = grantedState
                             currentScreen = Screen.MAIN
-                            galleryViewModel.refresh()
-                            folderViewModel.loadFolders()
-                            trashViewModel.loadTrashedMedia()
+                            refreshAllTabs(showLoading = true)
                         }
                     )
                 }
 
                 Screen.MAIN -> {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // HorizontalPager untuk perpindahan antar tab via gestur slide / geser
                         HorizontalPager(
                             state = pagerState,
                             beyondViewportPageCount = 1,
@@ -252,6 +416,10 @@ fun CleanSwipeApp() {
                                 MainTab.GALLERY -> {
                                     GalleryScreen(
                                         viewModel = galleryViewModel,
+                                        isPartialAccess = accessState == MediaAccessState.PARTIAL,
+                                        onRequestMoreMedia = {
+                                            requestMoreMediaLauncher.launch(MediaPermissionHelper.requiredPermissions())
+                                        },
                                         onStartSwipeReview = { initialIndex ->
                                             val currentList = galleryViewModel.uiState.value.allMedia
                                             if (currentList.isNotEmpty()) {
@@ -284,32 +452,17 @@ fun CleanSwipeApp() {
                                 MainTab.TRASH -> {
                                     TrashBinScreen(
                                         viewModel = trashViewModel,
+                                        reminderDays = settings.retentionDays,
                                         onNavigateBack = {
                                             coroutineScope.launch {
                                                 pagerState.animateScrollToPage(MainTab.GALLERY.ordinal)
                                             }
                                         },
                                         onRestoreMedia = { uris ->
-                                            val request = trashViewModel.createRestoreRequest(uris)
-                                            if (request != null) {
-                                                onActionSuccessCallback = {
-                                                    coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar("${uris.size} media berhasil dipulihkan ke Galeri")
-                                                    }
-                                                }
-                                                intentSenderLauncher.launch(request)
-                                            }
+                                            startMediaAction(MediaActionType.RESTORE, uris)
                                         },
                                         onPermanentDeleteMedia = { uris ->
-                                            val request = trashViewModel.createEmptyTrashRequest(uris)
-                                            if (request != null) {
-                                                onActionSuccessCallback = {
-                                                    coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar("${uris.size} media dihapus permanen")
-                                                    }
-                                                }
-                                                intentSenderLauncher.launch(request)
-                                            }
+                                            startMediaAction(MediaActionType.PERMANENT_DELETE, uris)
                                         },
                                         onOpenRetentionSettings = {
                                             currentScreen = Screen.SETTINGS
@@ -319,9 +472,9 @@ fun CleanSwipeApp() {
                             }
                         }
 
-                        // Floating Bottom Bar mengambang di atas konten tab
+                        val currentTab = MainTab.entries.getOrElse(pagerState.currentPage) { MainTab.GALLERY }
                         FloatingBottomBar(
-                            currentTab = MainTab.entries[pagerState.currentPage],
+                            currentTab = currentTab,
                             onTabSelected = { tab ->
                                 if (tab == MainTab.FOLDERS && pagerState.currentPage == MainTab.FOLDERS.ordinal) {
                                     folderViewModel.selectAlbum(null)
@@ -342,18 +495,13 @@ fun CleanSwipeApp() {
                         onNavigateBack = {
                             currentScreen = Screen.MAIN
                         },
-                        onExecuteTrash = { uris, onSuccess ->
-                            val request = repository.createTrashRequest(uris, isTrash = true)
-                            if (request != null) {
-                                onActionSuccessCallback = {
-                                    reviewViewModel.clearPendingTrashAfterExecution()
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("${uris.size} media berhasil dipindahkan ke Sampah")
-                                    }
-                                    onSuccess?.invoke()
-                                }
-                                intentSenderLauncher.launch(request)
-                            }
+                        onExecuteTrash = { uris, isInstantSwipe, onSuccess ->
+                            startMediaAction(
+                                type = MediaActionType.TRASH,
+                                uris = uris,
+                                isInstantReviewSwipe = isInstantSwipe,
+                                onAllFinished = onSuccess
+                            )
                         }
                     )
                 }
@@ -368,24 +516,5 @@ fun CleanSwipeApp() {
                 }
             }
         }
-    }
-}
-
-private fun hasMediaPermission(context: Context): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val hasImages = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_MEDIA_IMAGES
-        ) == PackageManager.PERMISSION_GRANTED
-        val hasVideos = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_MEDIA_VIDEO
-        ) == PackageManager.PERMISSION_GRANTED
-        hasImages && hasVideos
-    } else {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
     }
 }

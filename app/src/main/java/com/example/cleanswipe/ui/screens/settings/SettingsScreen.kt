@@ -42,8 +42,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,7 +59,7 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val settings by settingsManager.settings.collectAsState()
+    val settings by settingsManager.settings.collectAsStateWithLifecycle()
 
     // Tangani gesture back dan tombol kembali sistem Android
     BackHandler(onBack = onNavigateBack)
@@ -277,7 +277,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Masa Retensi Sampah (Hapus Otomatis)",
+                        text = "Pengingat Pembersihan Sampah",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -285,15 +285,15 @@ fun SettingsScreen(
                 }
 
                 Text(
-                    text = "Tentukan berapa lama media di tempat sampah disimpan sebelum dibersihkan permanen:",
+                    text = "Android Scoped Storage otomatis menghapus permanen isi sampah setelah 30 hari. Pilih ambang hari untuk menampilkan pengingat pembersihan di tab Sampah:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 val retentionOptions = listOf(
-                    Triple(7, "7 Hari", "Pembersihan cepat untuk menghemat memori"),
-                    Triple(14, "14 Hari", "Standar fleksibel aman dari salah hapus"),
-                    Triple(30, "30 Hari", "Bawaan standar sistem Android Scoped Storage")
+                    Triple(7, "7 Hari", "Ingatkan lebih cepat untuk menghemat memori"),
+                    Triple(14, "14 Hari", "Pengingat menengah yang aman dari salah hapus"),
+                    Triple(30, "30 Hari", "Selaras dengan batas otomatis sistem Android")
                 )
 
                 retentionOptions.forEach { (days, title, desc) ->

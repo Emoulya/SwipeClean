@@ -2,6 +2,8 @@ package com.example.cleanswipe.data.preferences
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
+import com.example.cleanswipe.util.ThemeHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,12 +32,10 @@ class SettingsManager(context: Context) {
 
     private fun loadSettings(): UserSettings {
         val savedThemeName = prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.name)
-        val themeMode = try {
-            AppThemeMode.valueOf(savedThemeName ?: AppThemeMode.SYSTEM.name)
-        } catch (e: Exception) {
-            AppThemeMode.SYSTEM
-        }
-        com.example.cleanswipe.util.ThemeHelper.applySystemNightMode(appContext, themeMode)
+        val themeMode = savedThemeName?.let { name ->
+            AppThemeMode.entries.firstOrNull { it.name == name }
+        } ?: AppThemeMode.SYSTEM
+
         return UserSettings(
             isAutoPlayEnabled = prefs.getBoolean(KEY_AUTO_PLAY, true),
             isAutoMuteEnabled = prefs.getBoolean(KEY_AUTO_MUTE, true),
@@ -45,28 +45,28 @@ class SettingsManager(context: Context) {
     }
 
     fun setAutoPlay(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_PLAY, enabled).apply()
+        prefs.edit { putBoolean(KEY_AUTO_PLAY, enabled) }
         _settings.update { it.copy(isAutoPlayEnabled = enabled) }
     }
 
     fun setAutoMute(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_MUTE, enabled).apply()
+        prefs.edit { putBoolean(KEY_AUTO_MUTE, enabled) }
         _settings.update { it.copy(isAutoMuteEnabled = enabled) }
     }
 
     fun setRetentionDays(days: Int) {
-        prefs.edit().putInt(KEY_RETENTION_DAYS, days).apply()
+        prefs.edit { putInt(KEY_RETENTION_DAYS, days) }
         _settings.update { it.copy(retentionDays = days) }
     }
 
     fun setThemeMode(mode: AppThemeMode) {
-        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+        prefs.edit { putString(KEY_THEME_MODE, mode.name) }
         _settings.update { it.copy(themeMode = mode) }
-        com.example.cleanswipe.util.ThemeHelper.applySystemNightMode(appContext, mode)
+        ThemeHelper.applySystemNightMode(appContext, mode)
     }
 
     companion object {
-        private const val PREFS_NAME = "cleanswipe_settings"
+        const val PREFS_NAME = "cleanswipe_settings"
         private const val KEY_AUTO_PLAY = "key_auto_play"
         private const val KEY_AUTO_MUTE = "key_auto_mute"
         private const val KEY_RETENTION_DAYS = "key_retention_days"

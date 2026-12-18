@@ -40,8 +40,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -77,17 +80,23 @@ fun AlbumDetailScreen(
     val isCompact = gridMode == GalleryGridMode.MONTHLY
     val columnCount = gridMode.columns
 
-    val totalSizeBytes = remember(album.mediaItems) {
-        album.mediaItems.sumOf { it.size }
+    val groupedState by produceState(
+        initialValue = Triple(emptyMap<String, List<com.example.cleanswipe.data.model.MediaItem>>(), emptyMap<String, List<com.example.cleanswipe.data.model.MediaItem>>(), 0L),
+        key1 = album.mediaItems
+    ) {
+        value = withContext(Dispatchers.Default) {
+            Triple(
+                Formatters.groupMediaDaily(album.mediaItems),
+                Formatters.groupMediaMonthly(album.mediaItems),
+                album.mediaItems.sumOf { it.size }
+            )
+        }
     }
-
-    val dailyGrouped = remember(album.mediaItems) {
-        Formatters.groupMediaDaily(album.mediaItems)
-    }
-    val monthlyGrouped = remember(album.mediaItems) {
-        Formatters.groupMediaMonthly(album.mediaItems)
-    }
+    val (dailyGrouped, monthlyGrouped, totalSizeBytes) = groupedState
     val currentGrouped = if (gridMode == GalleryGridMode.DAILY) dailyGrouped else monthlyGrouped
+    val indexByUri = remember(album.mediaItems) {
+        album.mediaItems.withIndex().associate { (index, item) -> item.uri to index }
+    }
 
     Scaffold(
         topBar = {
@@ -299,15 +308,15 @@ fun AlbumDetailScreen(
 
                             items(
                                 items = itemsInGroup,
-                                key = { it.id },
+                                key = { it.uri.toString() },
                                 contentType = { if (it.isVideo) "video_item" else "image_item" }
                             ) { item ->
                                 MediaGridItem(
                                     item = item,
                                     isCompact = isCompact,
                                     onClick = {
-                                        val itemIndex = album.mediaItems.indexOfFirst { it.id == item.id }
-                                        onStartSwipeReview(if (itemIndex >= 0) itemIndex else 0)
+                                        val itemIndex = indexByUri[item.uri] ?: 0
+                                        onStartSwipeReview(itemIndex)
                                     }
                                 )
                             }

@@ -5,21 +5,25 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.cleanswipe.data.model.MediaAlbum
 import com.example.cleanswipe.data.model.MediaFilter
-import com.example.cleanswipe.data.model.MediaItem
 import com.example.cleanswipe.data.repository.MediaRepository
 import com.example.cleanswipe.ui.screens.gallery.GalleryGridMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class FolderUiState(
     val isLoading: Boolean = true,
     val pinnedAlbums: List<MediaAlbum> = emptyList(),
     val regularAlbums: List<MediaAlbum> = emptyList(),
     val selectedAlbum: MediaAlbum? = null,
-    val albumGridMode: GalleryGridMode = GalleryGridMode.DAILY
+    val albumGridMode: GalleryGridMode = GalleryGridMode.DAILY,
+    val errorMessage: String? = null
 )
 
 class FolderViewModel(
@@ -29,89 +33,108 @@ class FolderViewModel(
     private val _uiState = MutableStateFlow(FolderUiState())
     val uiState: StateFlow<FolderUiState> = _uiState.asStateFlow()
 
-    init {
-        loadFolders()
+    private var loadJob: Job? = null
+    private var hasLoadedOnce: Boolean = false
+
+    fun ensureLoaded() {
+        if (!hasLoadedOnce) {
+            loadFolders(showLoading = true)
+        }
     }
 
     fun loadFolders(showLoading: Boolean = false) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             if (showLoading || (_uiState.value.pinnedAlbums.isEmpty() && _uiState.value.regularAlbums.isEmpty())) {
-                _uiState.update { it.copy(isLoading = true) }
+                _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            } else {
+                _uiState.update { it.copy(errorMessage = null) }
             }
             try {
                 val allMedia = repository.getActiveMedia(MediaFilter.ALL)
-                
-                // 1. Siapkan 4 Pinned Albums
-                val allPhotosCover = allMedia.firstOrNull()?.uri
-                val allPhotosAlbum = MediaAlbum(
-                    id = "pinned_all",
-                    name = "All photos",
-                    itemCount = allMedia.size,
-                    coverUri = allPhotosCover,
-                    isPinned = true,
-                    mediaItems = allMedia
-                )
-
-                val cameraItems = allMedia.filter { 
-                    it.bucketName?.contains("Camera", ignoreCase = true) == true
-                }
-                val cameraAlbum = MediaAlbum(
-                    id = "pinned_camera",
-                    name = "Camera",
-                    itemCount = cameraItems.size,
-                    coverUri = cameraItems.firstOrNull()?.uri,
-                    isPinned = true,
-                    mediaItems = cameraItems
-                )
-
-                val screenshotItems = allMedia.filter {
-                    it.bucketName?.contains("Screenshots", ignoreCase = true) == true ||
-                            it.displayName.contains("Screenshot", ignoreCase = true)
-                }
-                val screenshotAlbum = MediaAlbum(
-                    id = "pinned_screenshots",
-                    name = "Screenshots",
-                    itemCount = screenshotItems.size,
-                    coverUri = screenshotItems.firstOrNull()?.uri,
-                    isPinned = true,
-                    mediaItems = screenshotItems
-                )
-
-                val videoItems = allMedia.filter { it.isVideo }
-                val videoAlbum = MediaAlbum(
-                    id = "pinned_videos",
-                    name = "Videos",
-                    itemCount = videoItems.size,
-                    coverUri = videoItems.firstOrNull()?.uri,
-                    isPinned = true,
-                    mediaItems = videoItems
-                )
-
-                val pinned = listOf(allPhotosAlbum, cameraAlbum, screenshotAlbum, videoAlbum)
-
-                // 2. Siapkan Albums reguler dikelompokkan berdasarkan bucketName
-                val groupedByBucket = allMedia.groupBy { it.bucketName ?: "Lainnya" }
-                val albums = groupedByBucket.map { (bucketName, items) ->
-                    MediaAlbum(
-                        id = "album_$bucketName",
-                        name = bucketName,
-                        itemCount = items.size,
-                        coverUri = items.firstOrNull()?.uri,
-                        isPinned = false,
-                        mediaItems = items
+                val (pinned, albums) = withContext(Dispatchers.Default) {
+                    val allPhotosAlbum = MediaAlbum(
+                        id = "pinned_all",
+                        name = "All photos",
+                        itemCount = allMedia.size,
+                        coverUri = allMedia.firstOrNull()?.uri,
+                        isPinned = true,
+                        mediaItems = allMedia
                     )
-                }.sortedByDescending { it.itemCount }
 
+                    val cameraItems = allMedia.filter {
+                        it.bucketName?.contains("Camera", ignoreCase = true) == true
+                    }
+                    val cameraAlbum = MediaAlbum(
+                        id = "pinned_camera",
+                        name = "Camera",
+                        itemCount = cameraItems.size,
+                        coverUri = cameraItems.firstOrNull()?.uri,
+                        isPinned = true,
+                        mediaItems = cameraItems
+                    )
+
+                    val screenshotItems = allMedia.filter { it.isScreenshot }
+                    val screenshotAlbum = MediaAlbum(
+                        id = "pinned_screenshots",
+                        name = "Screenshots",
+                        itemCount = screenshotItems.size,
+                        coverUri = screenshotItems.firstOrNull()?.uri,
+                        isPinned = true,
+                        mediaItems = screenshotItems
+                    )
+
+                    val videoItems = allMedia.filter { it.isVideo }
+                    val videoAlbum = MediaAlbum(
+                        id = "pinned_videos",
+                        name = "Videos",
+                        itemCount = videoItems.size,
+                        coverUri = videoItems.firstOrNull()?.uri,
+                        isPinned = true,
+                        mediaItems = videoItems
+                    )
+
+                    val pinnedList = listOf(allPhotosAlbum, cameraAlbum, screenshotAlbum, videoAlbum)
+                    val regularList = allMedia
+                        .groupBy { it.bucketName ?: "Lainnya" }
+                        .map { (bucketName, items) ->
+                            MediaAlbum(
+                                id = "album_$bucketName",
+                                name = bucketName,
+                                itemCount = items.size,
+                                coverUri = items.firstOrNull()?.uri,
+                                isPinned = false,
+                                mediaItems = items
+                            )
+                        }
+                        .sortedByDescending { it.itemCount }
+
+                    pinnedList to regularList
+                }
+
+                hasLoadedOnce = true
+                _uiState.update { state ->
+                    // Sinkronkan ulang album yang sedang dibuka agar item yang baru dihapus langsung hilang
+                    val syncedSelected = state.selectedAlbum?.let { current ->
+                        (pinned + albums).firstOrNull { it.id == current.id }
+                    }
+                    state.copy(
+                        isLoading = false,
+                        pinnedAlbums = pinned,
+                        regularAlbums = albums,
+                        selectedAlbum = syncedSelected,
+                        errorMessage = null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        pinnedAlbums = pinned,
-                        regularAlbums = albums
+                        errorMessage = e.message ?: "Gagal memuat daftar folder"
                     )
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                _uiState.update { it.copy(isLoading = false) }
             }
         }
     }

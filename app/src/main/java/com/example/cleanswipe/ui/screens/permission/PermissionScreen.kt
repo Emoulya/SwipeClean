@@ -1,9 +1,7 @@
 package com.example.cleanswipe.ui.screens.permission
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,8 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Security
@@ -46,31 +43,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.cleanswipe.util.MediaAccessState
+import com.example.cleanswipe.util.MediaPermissionHelper
 
 @Composable
 fun PermissionScreen(
-    onPermissionGranted: () -> Unit,
+    onPermissionGranted: (MediaAccessState) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var hasRequestedOnce by remember { mutableStateOf(false) }
 
-    val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        arrayOf(
-            Manifest.permission.READ_MEDIA_IMAGES,
-            Manifest.permission.READ_MEDIA_VIDEO
-        )
-    } else {
-        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
+    val requiredPermissions = remember { MediaPermissionHelper.requiredPermissions() }
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
+    ) {
         hasRequestedOnce = true
-        val allGranted = results.values.all { it }
-        if (allGranted) {
-            onPermissionGranted()
+        // Evaluasi status aktual agar akses terbatas Android 14+ (PARTIAL) tetap dapat melanjutkan
+        val accessState = MediaPermissionHelper.getAccessState(context)
+        if (accessState != MediaAccessState.DENIED) {
+            onPermissionGranted(accessState)
         }
     }
 
@@ -85,7 +78,6 @@ fun PermissionScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Icon Badge
             Box(
                 modifier = Modifier
                     .size(96.dp)
@@ -113,7 +105,7 @@ fun PermissionScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "SwipeGallery membutuhkan akses ke foto dan video perangkat Anda untuk membantu menyortir dan membersihkan penyimpanan melalui gestur interaktif.",
+                text = "CleanSwipe membutuhkan akses ke foto dan video perangkat Anda untuk membantu menyortir dan membersihkan penyimpanan melalui gestur interaktif.",
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -121,11 +113,10 @@ fun PermissionScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // Value Points
             FeatureItem(
                 icon = Icons.Rounded.DeleteSweep,
                 title = "Sortir Cepat",
-                description = "Pilah ratusan foto dalam hitungan detik dengan swipe satu tangan."
+                description = "Pilah ratusan foto dan video dalam hitungan detik dengan swipe satu tangan."
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -133,7 +124,7 @@ fun PermissionScreen(
             FeatureItem(
                 icon = Icons.Rounded.Security,
                 title = "Aman & Resmi",
-                description = "Menggunakan Android Scoped Storage tanpa menghapus tanpa izin Anda."
+                description = "Menggunakan Android Scoped Storage tanpa menghapus tanpa persetujuan Anda."
             )
 
             Spacer(modifier = Modifier.height(40.dp))
