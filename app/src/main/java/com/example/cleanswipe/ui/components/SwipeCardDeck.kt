@@ -45,10 +45,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -57,6 +57,9 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import com.example.cleanswipe.data.model.MediaItem
+import com.example.cleanswipe.ui.theme.CardBackdrop
+import com.example.cleanswipe.ui.theme.KeepGreen
+import com.example.cleanswipe.ui.theme.TrashRed
 import com.example.cleanswipe.util.MediaStoreThumbnailFetcher
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -79,9 +82,9 @@ fun SwipeCardDeck(
     programmaticSwipeTrigger: SwipeDirection? = null,
     onProgrammaticSwipeHandled: () -> Unit = {}
 ) {
-    val configuration = LocalConfiguration.current
+    val windowInfo = LocalWindowInfo.current
     val density = LocalDensity.current
-    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val screenWidthPx = windowInfo.containerSize.width.toFloat().coerceAtLeast(1f)
     val thresholdPx = screenWidthPx * 0.15f
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -269,13 +272,13 @@ fun SwipeCardDeck(
                             SwipeStampOverlay(
                                 text = "SIMPAN",
                                 icon = Icons.Rounded.CheckCircle,
-                                color = Color(0xFF10B981),
-                                isConfirmed = offsetX.value >= thresholdPx,
+                                color = KeepGreen,
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .padding(24.dp)
                                     .rotate(-14f)
-                                    .graphicsLayer { alpha = keepAlpha }
+                                    .graphicsLayer { alpha = keepAlpha },
+                                isConfirmed = offsetX.value >= thresholdPx
                             )
                         }
 
@@ -285,13 +288,13 @@ fun SwipeCardDeck(
                             SwipeStampOverlay(
                                 text = "HAPUS",
                                 icon = Icons.Rounded.Delete,
-                                color = Color(0xFFEF4444),
-                                isConfirmed = -offsetX.value >= thresholdPx,
+                                color = TrashRed,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(24.dp)
                                     .rotate(14f)
-                                    .graphicsLayer { alpha = trashAlpha }
+                                    .graphicsLayer { alpha = trashAlpha },
+                                isConfirmed = -offsetX.value >= thresholdPx
                             )
                         }
                     }
@@ -314,7 +317,7 @@ private fun MediaCardContent(
         modifier = modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF18181B))
+            .background(CardBackdrop)
     ) {
         if (media.isVideo && isTopCard) {
             VideoPlayerView(
@@ -359,8 +362,8 @@ private fun SwipeStampOverlay(
     text: String,
     icon: ImageVector,
     color: Color,
-    isConfirmed: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isConfirmed: Boolean = false
 ) {
     val scale = if (isConfirmed) 1.08f else 1f
     val borderWidth = if (isConfirmed) 3.5.dp else 2.5.dp

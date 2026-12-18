@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.cleanswipe.data.model.MediaItem
 import com.example.cleanswipe.data.repository.MediaRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +47,8 @@ data class TrashBinUiState(
 }
 
 class TrashBinViewModel(
-    private val repository: MediaRepository
+    private val repository: MediaRepository,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TrashBinUiState())
@@ -71,7 +73,7 @@ class TrashBinViewModel(
             }
             try {
                 val list = repository.getTrashedMedia()
-                val (totalSize, validUris) = withContext(Dispatchers.Default) {
+                val (totalSize, validUris) = withContext(computeDispatcher) {
                     list.sumOf { it.size } to list.map { it.uri }.toSet()
                 }
                 hasLoadedOnce = true

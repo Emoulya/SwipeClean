@@ -8,6 +8,7 @@ import com.example.cleanswipe.data.model.MediaItem
 import com.example.cleanswipe.data.repository.MediaRepository
 import com.example.cleanswipe.util.Formatters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +39,8 @@ data class GalleryUiState(
 }
 
 class GalleryViewModel(
-    private val repository: MediaRepository
+    private val repository: MediaRepository,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GalleryUiState())
@@ -64,7 +66,7 @@ class GalleryViewModel(
             }
             try {
                 val media = repository.getActiveMedia(activeFilter)
-                val (dailyGrouped, monthlyGrouped, totalSize) = withContext(Dispatchers.Default) {
+                val (dailyGrouped, monthlyGrouped, totalSize) = withContext(computeDispatcher) {
                     Triple(
                         Formatters.groupMediaDaily(media),
                         Formatters.groupMediaMonthly(media),

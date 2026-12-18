@@ -53,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.cleanswipe.data.model.MediaItem
 import com.example.cleanswipe.ui.components.SwipeCardDeck
 import com.example.cleanswipe.ui.components.SwipeDirection
+import com.example.cleanswipe.ui.theme.KeepGreen
 import com.example.cleanswipe.util.Formatters
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -260,8 +260,8 @@ fun SwipeReviewScreen(
                         modifier = Modifier.size(56.dp),
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = Color(0xFF10B981).copy(alpha = 0.2f),
-                            contentColor = Color(0xFF10B981)
+                            containerColor = KeepGreen.copy(alpha = 0.2f),
+                            contentColor = KeepGreen
                         )
                     ) {
                         Icon(

@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -60,8 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,6 +68,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import com.example.cleanswipe.data.model.MediaItem
+import com.example.cleanswipe.ui.components.EmptyStateView
+import com.example.cleanswipe.ui.components.ErrorStateView
 import com.example.cleanswipe.util.Formatters
 import java.time.Instant
 
@@ -81,7 +82,8 @@ fun TrashBinScreen(
     onRestoreMedia: (uris: List<Uri>) -> Unit,
     onPermanentDeleteMedia: (uris: List<Uri>) -> Unit,
     onOpenRetentionSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bottomBarPadding: Dp = 88.dp
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -149,7 +151,7 @@ fun TrashBinScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomBarPadding + 6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -243,34 +245,20 @@ fun TrashBinScreen(
                     }
                 }
                 state.errorMessage != null && state.trashedMedia.isEmpty() -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(44.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = state.errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { viewModel.loadTrashedMedia(showLoading = true) }) {
-                            Text(text = "Coba Lagi")
-                        }
-                    }
+                    ErrorStateView(
+                        title = "Gagal Memuat Sampah",
+                        message = state.errorMessage.orEmpty(),
+                        onRetry = { viewModel.loadTrashedMedia(showLoading = true) },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 state.trashedMedia.isEmpty() -> {
-                    EmptyTrashView(modifier = Modifier.fillMaxSize())
+                    EmptyStateView(
+                        icon = Icons.Rounded.DeleteOutline,
+                        title = "Folder Sampah Kosong",
+                        description = "Tidak ada foto atau video yang sedang berada di penampungan sampah.",
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 else -> {
                     Surface(
@@ -360,7 +348,7 @@ fun TrashBinScreen(
                             start = 12.dp,
                             end = 12.dp,
                             top = 12.dp,
-                            bottom = 180.dp
+                            bottom = 16.dp
                         ),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -501,47 +489,6 @@ fun TrashBinScreen(
                     Text(text = "Batal")
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun EmptyTrashView(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(76.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(38.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        Text(
-            text = "Folder Sampah Kosong",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "Tidak ada foto atau video yang sedang berada di penampungan sampah.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
         )
     }
 }

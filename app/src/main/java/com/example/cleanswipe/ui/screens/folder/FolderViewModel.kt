@@ -8,6 +8,7 @@ import com.example.cleanswipe.data.model.MediaFilter
 import com.example.cleanswipe.data.repository.MediaRepository
 import com.example.cleanswipe.ui.screens.gallery.GalleryGridMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +28,8 @@ data class FolderUiState(
 )
 
 class FolderViewModel(
-    private val repository: MediaRepository
+    private val repository: MediaRepository,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FolderUiState())
@@ -52,7 +54,7 @@ class FolderViewModel(
             }
             try {
                 val allMedia = repository.getActiveMedia(MediaFilter.ALL)
-                val (pinned, albums) = withContext(Dispatchers.Default) {
+                val (pinned, albums) = withContext(computeDispatcher) {
                     val allPhotosAlbum = MediaAlbum(
                         id = "pinned_all",
                         name = "All photos",

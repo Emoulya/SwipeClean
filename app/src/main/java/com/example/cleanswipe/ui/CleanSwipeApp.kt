@@ -41,7 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -405,6 +408,10 @@ fun CleanSwipeApp() {
                 }
 
                 Screen.MAIN -> {
+                    val density = LocalDensity.current
+                    var bottomBarHeight by remember { mutableStateOf(88.dp) }
+                    val bottomBarContentPadding = bottomBarHeight + 12.dp
+
                     Box(modifier = Modifier.fillMaxSize()) {
                         HorizontalPager(
                             state = pagerState,
@@ -417,6 +424,7 @@ fun CleanSwipeApp() {
                                     GalleryScreen(
                                         viewModel = galleryViewModel,
                                         isPartialAccess = accessState == MediaAccessState.PARTIAL,
+                                        bottomBarPadding = bottomBarContentPadding,
                                         onRequestMoreMedia = {
                                             requestMoreMediaLauncher.launch(MediaPermissionHelper.requiredPermissions())
                                         },
@@ -438,6 +446,7 @@ fun CleanSwipeApp() {
                                 MainTab.FOLDERS -> {
                                     FolderScreen(
                                         viewModel = folderViewModel,
+                                        bottomBarPadding = bottomBarContentPadding,
                                         onStartSwipeReview = { mediaList, initialIndex ->
                                             if (mediaList.isNotEmpty()) {
                                                 reviewViewModel.initialize(mediaList, initialIndex)
@@ -453,6 +462,7 @@ fun CleanSwipeApp() {
                                     TrashBinScreen(
                                         viewModel = trashViewModel,
                                         reminderDays = settings.retentionDays,
+                                        bottomBarPadding = bottomBarHeight,
                                         onNavigateBack = {
                                             coroutineScope.launch {
                                                 pagerState.animateScrollToPage(MainTab.GALLERY.ordinal)
@@ -483,8 +493,15 @@ fun CleanSwipeApp() {
                                     pagerState.animateScrollToPage(tab.ordinal)
                                 }
                             },
-                            trashedCount = trashState.trashedMedia.size,
-                            modifier = Modifier.align(Alignment.BottomCenter)
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .onGloballyPositioned { coordinates ->
+                                    val measured = with(density) { coordinates.size.height.toDp() }
+                                    if (measured > 0.dp && measured != bottomBarHeight) {
+                                        bottomBarHeight = measured
+                                    }
+                                },
+                            trashedCount = trashState.trashedMedia.size
                         )
                     }
                 }

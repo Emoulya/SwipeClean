@@ -2,12 +2,12 @@ package com.example.cleanswipe.util
 
 import android.content.ContentResolver
 import android.content.Context
-import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
 import android.provider.MediaStore
 import android.util.Size
+import androidx.core.graphics.drawable.toDrawable
 import coil.ImageLoader
 import coil.decode.DataSource
 import coil.fetch.DrawableResult
@@ -57,7 +57,7 @@ class MediaStoreThumbnailFetcher(
 
                 val bitmap = context.contentResolver.loadThumbnail(data, targetSize, signal)
                 DrawableResult(
-                    drawable = BitmapDrawable(context.resources, bitmap),
+                    drawable = bitmap.toDrawable(context.resources),
                     isSampled = true,
                     dataSource = DataSource.DISK
                 )

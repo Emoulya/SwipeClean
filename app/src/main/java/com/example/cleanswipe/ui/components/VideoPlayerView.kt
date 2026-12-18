@@ -188,7 +188,9 @@ fun VideoPlayerView(
         } else {
             AndroidView(
                 factory = { ctx ->
-                    val playerView = LayoutInflater.from(ctx).inflate(R.layout.view_video_player, null) as PlayerView
+                    val container = FrameLayout(ctx)
+                    val playerView = LayoutInflater.from(ctx)
+                        .inflate(R.layout.view_video_player, container, false) as PlayerView
                     playerView.apply {
                         player = exoPlayer
                         layoutParams = FrameLayout.LayoutParams(
